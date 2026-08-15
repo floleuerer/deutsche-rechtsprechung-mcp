@@ -17,7 +17,10 @@ Der Server läuft in einem Docker-Container und nutzt OpenSearch als Backend fü
 ### Funktionen (Tools)
 
 *   `search_decisions(query: str, limit: int)`: Sucht nach Urteilen basierend auf Text, Aktenzeichen oder Normen.
+*   `search_by_aktenzeichen(aktenzeichen: str, gericht: str, limit: int)`: Sucht gezielt nach einem Aktenzeichen. Die Suche ist fehlertolerant: Groß-/Kleinschreibung, zusätzliche oder fehlende Leerzeichen und Satzzeichen werden ignoriert (`ixzb72/08` findet `IX ZB 72/08`), ein vorangestelltes Gerichtskürzel (`BGH IX ZB 72/08`) wird erkannt. Findet sich kein exakter Treffer, werden ähnliche Aktenzeichen bzw. Urteile, die das Aktenzeichen nur im Text erwähnen, zurückgegeben – gekennzeichnet über das Feld `match`.
 *   `get_decision_by_doknr(doknr: str)`: Ruft den vollständigen Text (Leitsätze, Gründe, Metadaten) eines spezifischen Urteils ab.
+
+> **Hinweis zum Index:** Die Aktenzeichen-Suche benötigt das Mapping ab Version 2 (`MAPPING_VERSION` in `prepare_data/ingest.py`). Beim nächsten Ingest-Lauf wird ein älterer Index automatisch neu aufgebaut, da sich Feld-Mappings in OpenSearch nicht nachträglich ändern lassen. Die Daten stammen vollständig aus den Markdown-Dateien und werden im selben Lauf neu geschrieben.
 
 ### Technologie
 

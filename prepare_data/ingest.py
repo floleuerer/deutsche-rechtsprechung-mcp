@@ -2,6 +2,7 @@ import glob
 import json
 import logging
 import os
+import re
 import time
 
 from opensearchpy import OpenSearch, helpers
@@ -13,6 +14,10 @@ OPENSEARCH_USER = os.environ.get('OPENSEARCH_USER', 'admin')
 OPENSEARCH_PASSWORD = os.environ.get('OPENSEARCH_PASSWORD', 'ComplexPassword123!')
 MARKDOWN_DIR = os.environ.get('MARKDOWN_DIR', '../mcp/markdown')
 INDEX_NAME = 'court-decisions'
+
+# Bump whenever the mapping below changes. On mismatch the index is rebuilt
+# from the markdown files (see create_index).
+MAPPING_VERSION = 2
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
@@ -41,23 +46,86 @@ def wait_for_opensearch(client):
             logger.info(f"Waiting... ({e})")
         time.sleep(5)
 
+def split_aktenzeichen(az):
+    """Split a raw 'aktenzeichen' value into its individual case numbers.
+
+    Some decisions carry several, comma separated (e.g.
+    '2 BvR 1287/17, 2 BvR 1583/17'). Indexing them as an array keeps every
+    single one exactly matchable.
+    """
+    if not az:
+        return []
+    parts = [re.sub(r'\s+', ' ', p).strip() for p in re.split(r'[,;]', az)]
+    # Deduplicate while preserving order
+    seen = set()
+    result = []
+    for p in parts:
+        if p and p not in seen:
+            seen.add(p)
+            result.append(p)
+    return result
+
 def create_index(client):
     index_body = {
         'settings': {
             'index': {
                 'number_of_shards': 1,
                 'number_of_replicas': 0
+            },
+            'analysis': {
+                'char_filter': {
+                    # 'IX ZB 72/08' -> 'IXZB7208': makes spacing/punctuation irrelevant
+                    'strip_non_alnum': {
+                        'type': 'pattern_replace',
+                        'pattern': r'[^\p{Alnum}]',
+                        'replacement': ''
+                    }
+                },
+                'normalizer': {
+                    'az_compact': {
+                        'type': 'custom',
+                        'char_filter': ['strip_non_alnum'],
+                        'filter': ['lowercase']
+                    },
+                    'lowercase_normalizer': {
+                        'type': 'custom',
+                        'filter': ['lowercase']
+                    }
+                },
+                'analyzer': {
+                    # Tokenizes '26 W (pat) 510/12' into [26, w, pat, 510, 12]
+                    'az_analyzer': {
+                        'type': 'custom',
+                        'tokenizer': 'standard',
+                        'filter': ['lowercase']
+                    }
+                }
             }
         },
         'mappings': {
+            '_meta': {'mapping_version': MAPPING_VERSION},
             'properties': {
                 'title': {'type': 'text', 'analyzer': 'german'},
                 'full_text': {'type': 'text', 'analyzer': 'german'},
                 'doknr': {'type': 'keyword'},
-                'ecli': {'type': 'keyword'},
-                'az': {'type': 'keyword'},
+                'ecli': {'type': 'keyword', 'fields': {
+                    'folded': {'type': 'keyword', 'normalizer': 'lowercase_normalizer'}
+                }},
+                'az': {
+                    'type': 'text',
+                    'analyzer': 'az_analyzer',
+                    'fields': {
+                        # Exact original spelling
+                        'raw': {'type': 'keyword', 'ignore_above': 256},
+                        # Case-, whitespace- and punctuation-insensitive form
+                        'compact': {'type': 'keyword', 'normalizer': 'az_compact',
+                                    'ignore_above': 256},
+                    }
+                },
                 'datum': {'type': 'date', 'format': 'basic_date'}, # 20100114
-                'gericht': {'type': 'keyword'},
+                'gericht': {'type': 'keyword', 'fields': {
+                    'folded': {'type': 'keyword', 'normalizer': 'lowercase_normalizer'}
+                }},
                 'spruchkoerper': {'type': 'keyword'},
                 'normen': {'type': 'text', 'analyzer': 'german'},
                 'leitsatz': {'type': 'text', 'analyzer': 'german'},
@@ -74,9 +142,25 @@ def create_index(client):
     
     if not client.indices.exists(index=INDEX_NAME):
         client.indices.create(index=INDEX_NAME, body=index_body)
-        logger.info(f"Index '{INDEX_NAME}' created.")
-    else:
-        logger.info(f"Index '{INDEX_NAME}' already exists.")
+        logger.info(f"Index '{INDEX_NAME}' created (mapping v{MAPPING_VERSION}).")
+        return
+
+    mapping = client.indices.get_mapping(index=INDEX_NAME)
+    current_version = mapping[INDEX_NAME]['mappings'].get('_meta', {}).get('mapping_version', 1)
+    if current_version == MAPPING_VERSION:
+        logger.info(f"Index '{INDEX_NAME}' already exists (mapping v{current_version}).")
+        return
+
+    # Field mappings cannot be changed in place, so the index is dropped and
+    # rebuilt. All content is derived from the markdown files, which are
+    # re-ingested right after this.
+    logger.warning(
+        f"Index '{INDEX_NAME}' has mapping v{current_version}, expected v{MAPPING_VERSION}. "
+        "Recreating index and re-ingesting all documents."
+    )
+    client.indices.delete(index=INDEX_NAME)
+    client.indices.create(index=INDEX_NAME, body=index_body)
+    logger.info(f"Index '{INDEX_NAME}' recreated (mapping v{MAPPING_VERSION}).")
 
 def ingest_files(client):
     logger.info(f"Scanning files in {MARKDOWN_DIR}...")
@@ -105,7 +189,7 @@ def ingest_files(client):
                     'full_text': full_text,
                     'doknr': metadata.get('doknr'),
                     'ecli': metadata.get('ecli'),
-                    'az': metadata.get('aktenzeichen'),
+                    'az': split_aktenzeichen(metadata.get('aktenzeichen')),
                     'datum': metadata.get('datum'),
                     'gericht': f"{metadata.get('gertyp', '')} {metadata.get('gerort', '')}".strip(),
                     'spruchkoerper': metadata.get('spruchkoerper'),
