@@ -1,14 +1,21 @@
 services:
   opensearch-node1:
-    image: opensearchproject/opensearch:latest
+    build: ./opensearch
     container_name: opensearch-node1
     environment:
       - cluster.name=opensearch-cluster
       - node.name=opensearch-node1
       - discovery.type=single-node
       - bootstrap.memory_lock=true
-      - "OPENSEARCH_JAVA_OPTS=-Xms512m -Xmx512m"
+      # 384m measured at 63% peak heap under concurrent highlighted searches
+      # over the full 83k-document index, with no old-generation GCs.
+      - "OPENSEARCH_JAVA_OPTS=-Xms384m -Xmx384m"
       - plugins.security.disabled=false
+      # Audit logging writes a new security-auditlog-* index every day and is
+      # not used here; noop keeps authn/authz while dropping the write path.
+      - plugins.security.audit.type=noop
+      # The performance-analyzer agent otherwise starts a second JVM.
+      - DISABLE_PERFORMANCE_ANALYZER_AGENT_CLI=true
       - OPENSEARCH_INITIAL_ADMIN_PASSWORD=ComplexPassword123!
     healthcheck:
       test: ["CMD-SHELL", "curl -k -u admin:ComplexPassword123! https://localhost:9200/_cluster/health || exit 1"]

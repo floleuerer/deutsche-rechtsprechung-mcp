@@ -48,12 +48,10 @@ def parse_element_to_markdown(element, context=None):
              if href:
                  md += f"[{text_content}]({href})"
              else:
-                 # Just an anchor name or similar
                  md += text_content
         elif tag == 'div':
              md += parse_element_to_markdown(child, context)
         elif tag in ['ul', 'ol']:
-            # Basic list support if encountered
             md += "\n" + parse_list(child, context) + "\n"
         elif tag == 'li':
              md += "\n- " + parse_element_to_markdown(child, context)
@@ -103,7 +101,7 @@ def parse_list(list_elem, context):
 
 def parse_table(table):
     """
-    Basic table parser. Attempts to create a Markdown table.
+    Converts a <table> element into a Markdown table.
     """
     rows = table.findall('.//tr')
     if not rows:
@@ -150,7 +148,6 @@ def parse_table(table):
             grid = new_grid
             max_cols = len(cols_to_keep)
         else:
-            # All empty?
             return ""
 
     # Third pass: Construct Markdown lines

@@ -71,7 +71,6 @@ def main():
     with ProcessPoolExecutor(max_workers=MAX_WORKERS) as executor:
         results = list(tqdm(executor.map(process_file, tasks), total=len(tasks), unit="file"))
 
-    # Optional: Report errors
     errors = [r for r in results if r is not True]
     if errors:
         print(f"\n{len(errors)} errors occurred:")

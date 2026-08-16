@@ -38,6 +38,21 @@ Die Konfiguration erfolgt primär über Umgebungsvariablen im `docker-compose.ym
 | `OPENSEARCH_PORT` | Port des OpenSearch-Servers | `9200` |
 | `OPENSEARCH_USER` | Benutzername | `admin` |
 | `OPENSEARCH_PASSWORD` | Passwort | `ComplexPassword123!` |
+| `MARKDOWN_DIR` | Zielverzeichnis der Markdown-Dateien | `../mcp/markdown` |
+| `MAX_WORKERS` | Prozesse für die Konvertierung | halbe CPU-Anzahl |
+| `RUN_ON_STARTUP` | Pipeline zusätzlich beim Containerstart ausführen | `false` |
+
+### Verhalten beim Start
+
+Beim Start prüft der Scheduler, ob bereits Daten vorhanden sind. Als vorhanden
+gilt der Bestand nur, wenn **beide** Ausgaben gefüllt sind: Markdown-Dateien im
+`MARKDOWN_DIR` **und** Dokumente im OpenSearch-Index `court-decisions`.
+
+*   **Keine Daten**: Die Pipeline läuft sofort (Bootstrap-Lauf) — unabhängig von `RUN_ON_STARTUP`. Andernfalls würde der MCP-Server bis 03:00 Uhr ohne durchsuchbare Daten laufen.
+*   **Daten vorhanden**: `RUN_ON_STARTUP=true` erzwingt einen sofortigen Lauf, `false` (Standard) wartet auf den nächsten regulären Termin um 03:00 Uhr.
+
+Die Prüfung deckt auch den Fall ab, dass nur eines der beiden Volumes geleert
+wurde (z. B. neues OpenSearch-Volume bei bestehenden Markdown-Dateien).
 
 ## Manuelle Ausführung
 

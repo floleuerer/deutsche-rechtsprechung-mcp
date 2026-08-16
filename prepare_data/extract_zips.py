@@ -28,7 +28,6 @@ def extract_all_zips():
         target_folder = os.path.join(EXTRACT_DIR, folder_name)
         
         if os.path.exists(target_folder):
-            # print(f"Skipping {zip_filename}, folder exists.") # Optional: uncomment for verbose output
             continue
 
         try:
