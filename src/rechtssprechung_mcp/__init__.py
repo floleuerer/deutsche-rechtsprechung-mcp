@@ -1,0 +1,1 @@
+"""Rechtsprechung MCP server package."""

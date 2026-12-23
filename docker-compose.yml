@@ -2,6 +2,7 @@ services:
   opensearch-node1:
     build: ./opensearch
     container_name: opensearch-node1
+    restart: unless-stopped
     environment:
       - cluster.name=opensearch-cluster
       - node.name=opensearch-node1
@@ -16,9 +17,9 @@ services:
       - plugins.security.audit.type=noop
       # The performance-analyzer agent otherwise starts a second JVM.
       - DISABLE_PERFORMANCE_ANALYZER_AGENT_CLI=true
-      - OPENSEARCH_INITIAL_ADMIN_PASSWORD=ComplexPassword123!
+      - OPENSEARCH_INITIAL_ADMIN_PASSWORD=${OPENSEARCH_PASSWORD:-ComplexPassword123!}
     healthcheck:
-      test: ["CMD-SHELL", "curl -k -u admin:ComplexPassword123! https://localhost:9200/_cluster/health || exit 1"]
+      test: ["CMD-SHELL", "curl -k -u admin:${OPENSEARCH_PASSWORD:-ComplexPassword123!} https://localhost:9200/_cluster/health || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -45,24 +46,39 @@ services:
   #   environment:
   #     - 'OPENSEARCH_HOSTS=["https://opensearch-node1:9200"]'
   #     - OPENSEARCH_USERNAME=admin
-  #     - OPENSEARCH_PASSWORD=ComplexPassword123!
+  #     - OPENSEARCH_PASSWORD=${OPENSEARCH_PASSWORD:-ComplexPassword123!}
   #     - OPENSEARCH_SSL_VERIFICATIONMODE=none
   #   depends_on:
   #     - opensearch-node1
 
   mcp-server:
-    build: ./mcp
+    build:
+      context: .
+      dockerfile: mcp/Dockerfile
     container_name: mcp-server
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
     environment:
       - OPENSEARCH_HOST=opensearch-node1
       - OPENSEARCH_PORT=9200
-      - OPENSEARCH_USER=admin
-      - OPENSEARCH_PASSWORD=ComplexPassword123!
-      - MARKDOWN_DIR=/markdown_data
-    volumes:
-      - ./markdown:/markdown_data
+      - OPENSEARCH_USER=${OPENSEARCH_USER:-admin}
+      - OPENSEARCH_PASSWORD=${OPENSEARCH_PASSWORD:-ComplexPassword123!}
+      - HOST=0.0.0.0
+      - PORT=8002
+      - TRANSPORT=streamable-http
+      - MCP_PATH=${MCP_PATH:-/mcp}
+      - MCP_STATELESS=${MCP_STATELESS:-true}
+      - DEBUG=${DEBUG:-false}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ.get(\"PORT\", \"8002\")}/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
     ports:
-      - 8002:8002
+      - "${PORT:-${MCP_PORT:-8002}}:8002"
     depends_on:
       opensearch-node1:
         condition: service_healthy
@@ -72,10 +88,16 @@ services:
       context: ./prepare_data
       dockerfile: Dockerfile
     container_name: data-preparer
-    restart: always
+    restart: unless-stopped
     environment:
-      - RUN_ON_STARTUP=false
-      - MAX_WORKERS=2
+      - OPENSEARCH_HOST=opensearch-node1
+      - OPENSEARCH_PORT=9200
+      - OPENSEARCH_USER=${OPENSEARCH_USER:-admin}
+      - OPENSEARCH_PASSWORD=${OPENSEARCH_PASSWORD:-ComplexPassword123!}
+      - MARKDOWN_DIR=/app/mcp/markdown
+      - SCHEDULE_TIME=${SCHEDULE_TIME:-03:00}
+      - RUN_ON_STARTUP=${RUN_ON_STARTUP:-false}
+      - MAX_WORKERS=${MAX_WORKERS:-2}
     volumes:
       - ./markdown:/app/mcp/markdown
       - ./prepare_data/data:/app/prepare_data/data

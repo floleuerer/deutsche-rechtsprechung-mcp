@@ -1,9 +1,0 @@
-# 2.0 renamed FastMCP to mcp.server.mcpserver.MCPServer and dropped the
-# stateless_http/host/port constructor args src/server.py relies on.
-mcp<2
-opensearch-py
-python-dotenv
-uvicorn
-fastapi
-ruff
-
